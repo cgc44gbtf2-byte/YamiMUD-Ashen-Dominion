@@ -133,6 +133,10 @@ module YamiMUD
       elsif entity.is_a?(Item)
         interactions&.detach(entity)
       end
+      if entity.is_a?(Actor)
+        interactions&.forget_user(entity)
+        @travelling&.delete(entity) # (the walk itself is a task of theirs, and ends below)
+      end
       vehicle_index&.detach(entity) unless entity.is_a?(Item) || entity.is_a?(Room)
       @scheduler.cancel_owner(entity)
       if entity.is_a?(Room) # (a room removed by publishing: its saved fragment and dirty mark go too)
@@ -146,6 +150,23 @@ module YamiMUD
     end
 
     def find(id) = @entities[id.to_s]
+
+    # A round of the rolling check of saved entities (Persistence#audit_fragments)
+    # takes many seconds. Between two slices it is kept as ids: a list of the
+    # entities themselves would hold on to whatever is destroyed meanwhile.
+    class AuditRound
+      def initialize(world, entities)
+        @world = world
+        @ids = entities.map(&:id)
+      end
+
+      def size = @ids.size
+      def [](index) = @world.find(@ids[index])
+    end
+
+    def audit_fragments(limit)
+      super.tap { @audit_list = AuditRound.new(self, @audit_list) if @audit_list.is_a?(Array) }
+    end
     def entity_count = @entities.size
     def each_entity(&) = @entities.each_value(&)
     def rooms = @areas.values.flat_map { |a| a.rooms.values }
